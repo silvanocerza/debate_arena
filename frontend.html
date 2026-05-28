@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>AI Debate Arena</title>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui,-apple-system,sans-serif;background:#0d1117;color:#c9d1d9;min-height:100vh}
+.container{max-width:1200px;margin:0 auto;padding:20px}
+h1{text-align:center;font-size:2rem;margin:16px 0 8px;background:linear-gradient(135deg,#3fb950,#58a6ff);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.subtitle{text-align:center;color:#8b949e;margin-bottom:24px}
+
+form{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-bottom:24px}
+.topic-input{flex:1 1 300px;padding:12px 16px;border-radius:8px;border:1px solid #30363d;background:#161b22;color:#c9d1d9;font-size:1rem}
+.topic-input:focus{outline:none;border-color:#58a6ff}
+.round-select{padding:12px 16px;border-radius:8px;border:1px solid #30363d;background:#161b22;color:#c9d1d9;font-size:1rem}
+.btn{padding:12px 24px;border-radius:8px;border:none;font-size:1rem;font-weight:600;cursor:pointer;transition:all 0.2s}
+.btn-start{background:linear-gradient(135deg,#3fb950,#2ea043);color:#fff}
+.btn-start:hover{opacity:0.9;transform:translateY(-1px)}
+.btn-start:disabled{opacity:0.5;cursor:not-allowed;transform:none}
+
+.arena{display:flex;gap:16px}
+.column{flex:1;border-radius:12px;padding:16px;min-height:200px}
+.column.pro{background:linear-gradient(180deg,rgba(63,185,80,0.08),rgba(63,185,80,0.02));border:1px solid rgba(63,185,80,0.2)}
+.column.con{background:linear-gradient(180deg,rgba(248,81,73,0.08),rgba(248,81,73,0.02));border:1px solid rgba(248,81,73,0.2)}
+.col-header{display:flex;align-items:center;gap:8px;font-size:1.2rem;font-weight:700;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #21262d}
+.col-header .emoji{font-size:1.5rem}
+.col-header.pro{color:#3fb950}
+.col-header.con{color:#f85149}
+
+.message-card{background:#161b22;border-radius:8px;padding:12px;margin-bottom:8px;animation:slideIn 0.3s ease}
+.message-card .card-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.message-card .round-badge{font-size:0.75rem;padding:2px 8px;border-radius:12px;background:#21262d;color:#8b949e}
+.message-card p{line-height:1.5;color:#e6edf3}
+
+.reasoning-toggle{background:none;border:none;color:#58a6ff;font-size:0.8rem;cursor:pointer;padding:4px 0;margin-top:4px}
+.reasoning-box{margin-top:4px;padding:8px;border-radius:6px;background:rgba(139,148,158,0.05);border:1px solid #21262d;font-size:0.85rem;color:#8b949e;line-height:1.4}
+
+.tokens{text-align:center;margin:12px 0;color:#58a6ff;font-size:0.85rem}
+
+.vote-section{text-align:center;margin-top:24px;padding-top:16px;border-top:1px solid #21262d}
+.vote-section h3{font-size:1.1rem;margin-bottom:12px;color:#e6edf3}
+.vote-btns{display:flex;gap:12px;justify-content:center}
+.vote-btn{padding:12px 32px;border-radius:8px;border:none;font-size:1rem;font-weight:600;cursor:pointer;transition:all 0.2s}
+.vote-btn.pro{background:#3fb950;color:#fff}
+.vote-btn.con{background:#f85149;color:#fff}
+.vote-btn:hover{opacity:0.9;transform:translateY(-1px)}
+.vote-btn.voted{opacity:1;transform:scale(1.05);box-shadow:0 0 12px currentColor}
+.vote-result{font-size:1.3rem;margin-top:12px;color:#e6edf3}
+
+.typing-dots{display:inline-flex;gap:4px;padding:4px 0}
+.typing-dots span{width:6px;height:6px;border-radius:50%;background:#58a6ff;animation:blink 1.4s infinite both}
+.typing-dots span:nth-child(2){animation-delay:0.2s}
+.typing-dots span:nth-child(3){animation-delay:0.4s}
+@keyframes blink{0%,80%,100%{opacity:0.2}40%{opacity:1}}
+@keyframes slideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+
+@media(max-width:640px){.arena{flex-direction:column}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useRef,useCallback,useEffect} = React;
+
+function App() {
+  return <div className="container"><h1>AI Debate Arena</h1><p className="subtitle">Two AI agents. One topic. Live debate.</p><Debate /></div>;
+}
+
+function Debate() {
+  const [state, setState] = useState("idle");
+  const [topic, setTopic] = useState("");
+  const [rounds, setRounds] = useState(3);
+  const [messages, setMessages] = useState([]);
+  const [voted, setVoted] = useState(null);
+  const [tokens, setTokens] = useState(0);
+  const [typingSide, setTypingSide] = useState(null);
+  const esRef = useRef(null);
+
+  const start = useCallback((e) => {
+    e.preventDefault();
+    if (!topic.trim()) return;
+    setState("debating");
+    setMessages([]);
+    setVoted(null);
+    setTokens(0);
+    setTypingSide(null);
+    const es = new EventSource(`/stream?topic=${encodeURIComponent(topic)}&rounds=${rounds}`);
+    esRef.current = es;
+    es.addEventListener("round", ev => {
+      const d = JSON.parse(ev.data);
+      setTypingSide(d.side);
+      setMessages(prev => [...prev, d]);
+      setTokens(d.tokens);
+    });
+    es.addEventListener("done", () => {
+      es.close();
+      setState("done");
+      setTypingSide(null);
+    });
+    es.onerror = () => { setTypingSide(null); es.close(); setState("idle"); };
+  }, [topic, rounds]);
+
+  useEffect(() => () => esRef.current?.close(), []);
+
+  const messagesBySide = (side) => messages.filter(m => m.side === side);
+
+  if (state === "debating" || state === "done") {
+    return <div>
+      <div className="arena">
+        <div className="column pro">
+          <div className="col-header pro"><span className="emoji">🐉</span> PRO</div>
+          {messagesBySide("pro").map((m,i) => <MessageCard key={i} msg={m} side="pro" />)}
+          {state==="debating"&&typingSide==="pro"&&<TypingDots />}
+        </div>
+        <div className="column con">
+          <div className="col-header con"><span className="emoji">🐺</span> CON</div>
+          {messagesBySide("con").map((m,i) => <MessageCard key={i} msg={m} side="con" />)}
+          {state==="debating"&&typingSide==="con"&&<TypingDots />}
+        </div>
+      </div>
+      {tokens>0 && <div className="tokens">Total tokens used: {tokens}</div>}
+      {state==="done" && <VoteSection voted={voted} onVote={setVoted} />}
+    </div>;
+  }
+
+  return <form onSubmit={start}>
+    <input className="topic-input" placeholder="Enter a debate topic..." value={topic} onChange={e=>setTopic(e.target.value)} autoFocus />
+    <select className="round-select" value={rounds} onChange={e=>setRounds(Number(e.target.value))}>
+      {[1,2,3,4,5].map(n => <option key={n} value={n}>{n} round{n>1?"s":""}</option>)}
+    </select>
+    <button className="btn btn-start" type="submit" disabled={!topic.trim()}>Start Debate</button>
+  </form>;
+}
+
+function MessageCard({msg,side}) {
+  const [showReasoning,setShow] = useState(false);
+  const emoji = side==="pro"?"🐉":"🐺";
+  return <div className="message-card">
+    <div className="card-header"><strong>{emoji} &nbsp;Round {msg.round}</strong><span className="round-badge">{side.toUpperCase()}</span></div>
+    <p>{msg.message}</p>
+    {msg.reasoning && <button className="reasoning-toggle" onClick={()=>setShow(s=>!s)}>{showReasoning?"Hide":"Show"} reasoning</button>}
+    {showReasoning && msg.reasoning && <div className="reasoning-box">{msg.reasoning}</div>}
+  </div>;
+}
+
+function TypingDots() {
+  return <div className="typing-dots"><span></span><span></span><span></span></div>;
+}
+
+function VoteSection({voted,onVote}) {
+  return <div className="vote-section">
+    <h3>Who won?</h3>
+    <div className="vote-btns">
+      {["pro","con"].map(s => <button key={s} className={`vote-btn ${s}${voted===s?" voted":""}`} onClick={()=>onVote(s)} disabled={voted!==null}>
+        {voted===s?"Voted!":"Vote"} {s.toUpperCase()}</button>)}
+    </div>
+    {voted && <div className="vote-result">You voted for {voted.toUpperCase()}!</div>}
+  </div>;
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
